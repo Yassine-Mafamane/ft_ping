@@ -1,0 +1,202 @@
+#include "ft_ping.h"
+
+uint16_t	checksum(uint8_t *buffer, size_t len) {
+	uint32_t	sum = 0;
+
+	while (len > 0) {
+		uint16_t pair = 0;
+
+		// doing the following forces the first byte to be the higher one.
+		// As a result i need to store the checksum in network order.
+		// As an alternative i could read the pairs with an uint16_t buffer and let the machine decide.
+		pair += 256 * *buffer++;
+		if (len > 1)
+			pair += *buffer++;
+
+		sum += pair;
+
+		while (sum >> 16)
+			sum = (sum & 0xFFFF) + (sum >> 16);
+		
+		len -= len > 1 ? 2 : 1;
+	}
+
+	return ~sum;
+}
+
+void	refresh_checksum(t_ping *info) {
+	// Clear the checksum field.
+	bzero(info->packet + 2, 2);
+
+	uint16_t	sum = htons(checksum(info->packet, info->datalen + sizeof(struct icmphdr)));
+	memcpy(info->packet + 2, &sum, sizeof(sum));
+}
+
+void	refresh_timestamp(t_ping *info) {
+	if (!info->has_timestamp)
+		return;
+
+	struct timeval	start_time;
+
+	if (gettimeofday(&start_time, NULL))
+			ft_error(ERR_GETTIME, NULL);	
+	memcpy(info->packet + sizeof(struct icmphdr), &start_time, sizeof(struct timeval));
+}
+
+void	build_icmp_packet(t_ping *info) {
+	struct icmphdr	hdr;
+
+	bzero(&hdr, sizeof(hdr));
+
+	hdr.type = ICMP_ECHO;
+	hdr.code = 0;
+	hdr.un.echo.id = htons(info->ident);
+	hdr.un.echo.sequence = htons(info->seq);
+
+	memcpy(info->packet, &hdr, sizeof(hdr));
+
+	size_t	offset = sizeof(struct icmphdr);
+	size_t	end = sizeof(struct icmphdr) + info->datalen;
+
+	// Timestamp first, if it fits.
+	info->has_timestamp = info->datalen >= sizeof(struct timeval);
+	if (info->has_timestamp)
+		offset += sizeof(struct timeval);
+
+	// Fill the rest of data with the pattern.
+	size_t	i = 0;
+
+	while (offset < end)
+		info->packet[offset++] = PING_PATTERN[i++ % PING_PATTERN_LEN];
+}
+
+int	create_socket() {
+	int fd;
+
+	fd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+	if (fd < 0)
+		ft_error(ERR_SOCK, NULL);
+	return fd;
+}
+
+double	elapsed_ms(struct timeval *last)
+{
+	if (!last->tv_sec)
+		return 1000;
+
+	struct timeval	now;
+
+gettimeofday(&now, NULL);
+
+	return (now.tv_sec - last->tv_sec) * 1000.0 + (now.tv_usec - last->tv_usec) / 1000.0;
+}
+
+void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
+
+	struct iphdr	*ip = (struct iphdr *)buff;
+	struct icmphdr	*icmp;
+	struct timeval	sent;
+	char			src[INET_ADDRSTRLEN] = "0.0.0.0";
+	size_t			ip_hl = 0;
+	size_t			icmp_len;
+
+	// Only read the ip header if it was fully received.
+	if (len >= MIN_IP_HDR_LEN) {
+		ip_hl = ip->ihl * 4;
+		inet_ntop(AF_INET, &ip->saddr, src, sizeof(src));
+	}
+
+	if (ip_hl < MIN_IP_HDR_LEN || len < ip_hl + ICMP_HDR_LEN) {
+		fprintf(stderr, "packet too short (%zu bytes) from %s\n", len, src);
+		return ;
+	}
+
+	
+	
+	icmp = (struct icmphdr *)(buff + ip_hl);
+	icmp_len = len - ip_hl;
+	
+	// TODO : handle ICMP_DEST_UNREACH 3 and ICMP_TIME_EXCEEDED 11 
+	if (ntohs(icmp->un.echo.id) != info->ident) {
+		printf("%d  %d\n", info->ident, ntohs(icmp->un.echo.id));
+		write(1, "HNA\n", 4);
+	}
+
+	if (icmp->type != ICMP_ECHOREPLY || ntohs(icmp->un.echo.id) != info->ident)
+		return ;
+
+	if (checksum((uint8_t *)icmp, icmp_len) != 0)
+		fprintf(stderr, "checksum mismatch from %s\n", src);
+
+	info->received++;
+
+	printf("%zu bytes from %s: icmp_seq=%u ttl=%u", icmp_len, src,
+		ntohs(icmp->un.echo.sequence), ip->ttl);
+
+	// Print the time only if the timestamp fits in the data.
+	if (icmp_len >= ICMP_HDR_LEN + sizeof(sent)) {
+		memcpy(&sent, buff + ip_hl + ICMP_HDR_LEN, sizeof(sent));
+		printf(" time=%.3f ms", elapsed_ms(&sent));
+	}
+	printf("\n");
+}
+
+void	ft_ping(t_ping *info) {
+
+	struct pollfd	pfd;
+	int				ready;
+	int				wait_time = 0;
+	uint16_t		net_seq;
+	uint8_t			buff[RECV_BUFF_SIZE];
+
+	
+	bzero(&pfd, sizeof(pfd));
+	
+	pfd.fd = info->sock_fd;
+	pfd.events = POLLIN; // A raw socket is almost always writable, so only watch for POLLIN.
+	
+	while (true) {
+		wait_time = 1000 - elapsed_ms(&(info->last));
+		wait_time = wait_time < 0 ? 0 : wait_time;
+		if (!wait_time) {
+			net_seq = htons(info->seq);
+			memcpy(info->packet + 6, &net_seq, sizeof(net_seq));
+			refresh_timestamp(info);
+			refresh_checksum(info);
+			if (sendto(info->sock_fd, info->packet, sizeof(struct icmphdr) + info->datalen, 0, (struct sockaddr *)&info->target, sizeof(info->target)) != -1) {
+				gettimeofday(&info->last, NULL);
+				info->seq++;
+				info->transmitted++;
+				wait_time = 1000;
+			} else 
+				ft_error(ERR_SENDTO, NULL);
+		}
+		ready = poll(&pfd, 1, wait_time);
+		if (ready == 1 && (pfd.revents & POLLIN)){
+			int rcvd = recvfrom(info->sock_fd, buff, RECV_BUFF_SIZE, 0, NULL, NULL);
+			if (rcvd == -1)
+				continue;
+			parse_reply(info, buff, rcvd);			
+		}
+	}
+}
+
+void	get_addr(char *name, struct sockaddr_in *addr) {
+	struct addrinfo	hints;
+	struct addrinfo	*result;
+	int				s;
+
+	bzero(&hints, sizeof(hints));
+
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_RAW;
+	hints.ai_protocol = IPPROTO_ICMP;
+
+	s = getaddrinfo(name, NULL, &hints, &result);
+	if (s != 0)
+		ft_error(ERR_NO_DEST, NULL);
+
+	*addr = *((struct sockaddr_in *)result->ai_addr);
+
+	freeaddrinfo(result);
+}
