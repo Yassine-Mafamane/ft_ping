@@ -1,5 +1,21 @@
 #include "ft_ping.h"
 
+volatile sig_atomic_t	g_stop = 0;
+
+static void	handle_sigint(int sig) {
+	(void)sig;
+	g_stop = 1;
+}
+
+void	setup_signal() {
+	struct sigaction	sa;
+
+	bzero(&sa, sizeof(sa));
+	sa.sa_handler = handle_sigint;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGINT, &sa, NULL);
+}
+
 uint16_t	checksum(uint8_t *buffer, size_t len) {
 	uint32_t	sum = 0;
 
@@ -117,10 +133,6 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 	icmp_len = len - ip_hl;
 	
 	// TODO : handle ICMP_DEST_UNREACH 3 and ICMP_TIME_EXCEEDED 11 
-	if (ntohs(icmp->un.echo.id) != info->ident) {
-		printf("%d  %d\n", info->ident, ntohs(icmp->un.echo.id));
-		write(1, "HNA\n", 4);
-	}
 
 	if (icmp->type != ICMP_ECHOREPLY || ntohs(icmp->un.echo.id) != info->ident)
 		return ;
@@ -148,14 +160,13 @@ void	ft_ping(t_ping *info) {
 	int				wait_time = 0;
 	uint16_t		net_seq;
 	uint8_t			buff[RECV_BUFF_SIZE];
-
 	
 	bzero(&pfd, sizeof(pfd));
 	
 	pfd.fd = info->sock_fd;
 	pfd.events = POLLIN; // A raw socket is almost always writable, so only watch for POLLIN.
 	
-	while (true) {
+	while (!g_stop) {
 		wait_time = 1000 - elapsed_ms(&(info->last));
 		wait_time = wait_time < 0 ? 0 : wait_time;
 		if (!wait_time) {

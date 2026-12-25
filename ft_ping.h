@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <errno.h>
 #include <unistd.h>
+#include <signal.h>
 
 // Pattern that will be used to fill the data portion of the icmp packet.
 # define PING_PATTERN "FortyTwo"
@@ -45,6 +46,7 @@ typedef struct s_ping {
 	size_t				received;
 	size_t				lost;
 	struct timeval		last;
+	char *				hostname;
 } t_ping;
 
 // main.c
@@ -56,6 +58,6 @@ void	get_addr(char *name, struct sockaddr_in *addr);
 void	build_icmp_packet(t_ping *info);
 int		create_socket();
 void	ft_ping(t_ping *info);
-
+void	setup_signal();
 
 #endif
