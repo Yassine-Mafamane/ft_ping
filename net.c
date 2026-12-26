@@ -102,9 +102,65 @@ double	elapsed_ms(struct timeval *last)
 
 	struct timeval	now;
 
-gettimeofday(&now, NULL);
+	gettimeofday(&now, NULL);
 
 	return (now.tv_sec - last->tv_sec) * 1000.0 + (now.tv_usec - last->tv_usec) / 1000.0;
+}
+
+// data: what comes after the ICMP error header, len: its size.
+bool	is_my_packet(t_ping *info, uint8_t *data, size_t len) {
+	struct iphdr	*ip = (struct iphdr *)data;
+	struct icmphdr	*icmp;
+	size_t			ip_hl;
+
+	if (len < MIN_IP_HDR_LEN)
+		return false;
+
+	ip_hl = ip->ihl * 4;
+	if (ip_hl < MIN_IP_HDR_LEN || len < ip_hl + ICMP_HDR_LEN)
+		return false;
+
+	icmp = (struct icmphdr *)(data + ip_hl);
+
+	return (
+			ip->protocol == IPPROTO_ICMP
+			&& ip->daddr == info->target.sin_addr.s_addr
+			&& icmp->type == ICMP_ECHO
+			&& ntohs(icmp->un.echo.id) == info->ident
+		);
+}
+
+void	print_unreach(uint8_t code) {
+	switch (code) {
+		case ICMP_NET_UNREACH:		printf("%s\n", MSG_NET_UNREACH); break;
+		case ICMP_HOST_UNREACH:		printf("%s\n", MSG_HOST_UNREACH); break;
+		case ICMP_PROT_UNREACH:		printf("%s\n", MSG_PROT_UNREACH); break;
+		case ICMP_PORT_UNREACH:		printf("%s\n", MSG_PORT_UNREACH); break;
+		case ICMP_FRAG_NEEDED:		printf("%s\n", MSG_FRAG_NEEDED); break;
+		case ICMP_SR_FAILED:		printf("%s\n", MSG_SR_FAILED); break;
+		case ICMP_NET_UNKNOWN:		printf("%s\n", MSG_NET_UNKNOWN); break;
+		case ICMP_HOST_UNKNOWN:		printf("%s\n", MSG_HOST_UNKNOWN); break;
+		case ICMP_HOST_ISOLATED:	printf("%s\n", MSG_HOST_ISOLATED); break;
+		case ICMP_NET_ANO:			printf("%s\n", MSG_NET_ANO); break;
+		case ICMP_HOST_ANO:			printf("%s\n", MSG_HOST_ANO); break;
+		case ICMP_NET_UNR_TOS:		printf("%s\n", MSG_NET_UNR_TOS); break;
+		case ICMP_HOST_UNR_TOS:		printf("%s\n", MSG_HOST_UNR_TOS); break;
+		case ICMP_PKT_FILTERED:		printf("%s\n", MSG_PKT_FILTERED); break;
+		case ICMP_PREC_VIOLATION:	printf("%s\n", MSG_PREC_VIOLATION); break;
+		case ICMP_PREC_CUTOFF:		printf("%s\n", MSG_PREC_CUTOFF); break;
+		default:					printf("Dest Unreachable, Unknown Code: %d\n", code);
+	}
+}
+
+void	find_error(uint8_t type, uint8_t code) {
+	if (type == ICMP_DEST_UNREACH)
+		print_unreach(code);
+	else if (code == ICMP_EXC_TTL)
+		printf("%s\n", MSG_EXC_TTL);
+	else if (code == ICMP_EXC_FRAGTIME)
+		printf("%s\n", MSG_EXC_FRAGTIME);
+	else
+		printf("Time exceeded, Unknown Code: %d\n", code);
 }
 
 void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
@@ -127,12 +183,17 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 		return ;
 	}
 
-	
-	
 	icmp = (struct icmphdr *)(buff + ip_hl);
 	icmp_len = len - ip_hl;
 	
-	// TODO : handle ICMP_DEST_UNREACH 3 and ICMP_TIME_EXCEEDED 11 
+	// handle icmp types : ICMP_DEST_UNREACH 3 and ICMP_TIME_EXCEEDED 11
+	if (icmp->type == ICMP_DEST_UNREACH || icmp->type == ICMP_TIME_EXCEEDED) {
+		if (is_my_packet(info, buff + ip_hl + ICMP_HDR_LEN, icmp_len - ICMP_HDR_LEN)) {
+			printf("%zu bytes from %s: ", icmp_len, src);
+			find_error(icmp->type, icmp->code);
+		}
+		return;
+	}
 
 	if (icmp->type != ICMP_ECHOREPLY || ntohs(icmp->un.echo.id) != info->ident)
 		return ;

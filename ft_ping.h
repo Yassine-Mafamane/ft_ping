@@ -16,6 +16,32 @@
 #include <unistd.h>
 #include <signal.h>
 
+/////////////////////////////////////////////////////////
+
+// ICMP type 3: destination unreachable
+#define MSG_NET_UNREACH		"Destination Net Unreachable"
+#define MSG_HOST_UNREACH	"Destination Host Unreachable"
+#define MSG_PROT_UNREACH	"Destination Protocol Unreachable"
+#define MSG_PORT_UNREACH	"Destination Port Unreachable"
+#define MSG_FRAG_NEEDED		"Fragmentation needed and DF set"
+#define MSG_SR_FAILED		"Source Route Failed"
+#define MSG_NET_UNKNOWN		"Network Unknown"
+#define MSG_HOST_UNKNOWN	"Host Unknown"
+#define MSG_HOST_ISOLATED	"Host Isolated"
+#define MSG_NET_ANO			"Destination Network Administratively Prohibited"
+#define MSG_HOST_ANO		"Destination Host Administratively Prohibited"
+#define MSG_NET_UNR_TOS		"Destination Network Unreachable At This TOS"
+#define MSG_HOST_UNR_TOS	"Destination Host Unreachable At This TOS"
+#define MSG_PKT_FILTERED	"Packet Filtered"
+#define MSG_PREC_VIOLATION	"Precedence Violation"
+#define MSG_PREC_CUTOFF		"Precedence Cutoff"
+
+// ICMP type 11: time exceeded
+#define MSG_EXC_TTL			"Time to live exceeded"
+#define MSG_EXC_FRAGTIME	"Frag reassembly time exceeded"
+
+/////////////////////////////////////////////////////////
+
 // Pattern that will be used to fill the data portion of the icmp packet.
 # define PING_PATTERN "FortyTwo"
 # define PING_PATTERN_LEN (sizeof(PING_PATTERN) - 1)
