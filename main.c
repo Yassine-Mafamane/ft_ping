@@ -14,22 +14,29 @@ void	ft_error(t_err error, char *args[]) {
 
 	switch (error) {
 		case ERR_NO_DEST:
-			fprintf(stderr, "ft_ping: usage error: Destination address required\n");
+			fprintf(stderr, "ft_ping: usage error: Destination address required.\n");
+			break;
+		case ERR_DEST_UNKNOWN:
+			fprintf(stderr, "ft_ping: unknown host.\n");
 			break;
 		case ERR_ALLOC:
-			fprintf(stderr, "ft_ping: memory allocation failure\n");
+			fprintf(stderr, "ft_ping: memory allocation failure.\n");
 			break;
 		case ERR_SOCK:
-			fprintf(stderr, "ft_ping: socket creation failure\n");
+			fprintf(stderr, "ft_ping: socket creation failure.\n");
 			break;
 		case ERR_GETTIME:
-			fprintf(stderr, "ft_ping: gettimeofday failure\n");
+			fprintf(stderr, "ft_ping: gettimeofday failure.\n");
 			break;
 		case ERR_SENDTO:
-			fprintf(stderr, "ft_ping: sending packet: %s\n", strerror(errno));
+			fprintf(stderr, "ft_ping: sending packet: %s.\n", strerror(errno));
 			break;
 		case ERR_CHECKSUM_MISSMATCH:
-			fprintf(stderr, "ft_ping: checksum mismatch\n");
+			fprintf(stderr, "ft_ping: checksum mismatch.\n");
+			break;
+		case ERR_PRIV:
+			fprintf(stderr, "ft_ping: Lacking privilege for icmp socket.\n");
+			break;
 		default:
 			break;
 	}
@@ -38,7 +45,7 @@ void	ft_error(t_err error, char *args[]) {
 	exit(EXIT_FAILURE);
 }
 
-void	print_summary(t_ping *info) {
+int	print_summary(t_ping *info) {
 	size_t	lost = 0;
 
 	// Duplicates can make received bigger than transmitted.
@@ -51,46 +58,93 @@ void	print_summary(t_ping *info) {
 	if (info->transmitted > 0)
 		printf(", %zu%% packet loss", lost * 100 / info->transmitted);
 	printf("\n");
+
+	return (info->received ? 0 : 1);
+}
+
+static void	setup_ping(t_ping *info) {
+	get_addr(info->hostname, &info->target);
+	inet_ntop(AF_INET, &info->target.sin_addr, info->target_ip, sizeof(info->target_ip));
+
+	info->sock_fd = create_socket();
+
+	info->packet = calloc(1, sizeof(struct icmphdr) + info->datalen);
+	if (info->packet == NULL)
+		ft_error(ERR_ALLOC, NULL);
+}
+
+static void	init_info(t_ping *info) {
+	bzero(info, sizeof(*info));
+	info->datalen = 56;
+	info->ident = getpid() & 0xFFFF;
+	info->sock_fd = -1;
+}
+
+static void	print_help(void) {
+	printf("Usage: ft_ping [OPTION...] HOST\n");
+	printf("Send ICMP ECHO_REQUEST packets to a network host.\n\n");
+	printf("  -v            verbose output\n");
+	printf("  -?, --help    give this help list\n");
+}
+
+static void	usage_error(void) {
+	fprintf(stderr, "Try 'ft_ping --help' for more information.\n");
+	exit(64);
+}
+
+static void	parse_args(t_ping *info, int argc, char **argv) {
+	static const struct option	long_opts[] = {
+		{"help", no_argument, NULL, 'h'},
+		{NULL, 0, NULL, 0}
+	};
+	int	opt;
+
+	opterr = 0;	// We print the errors ourselves.
+
+	while ((opt = getopt_long(argc, argv, "v", long_opts, NULL)) != -1) {
+		if (opt == 'v')
+			info->verbose = true;
+		else if (opt == 'h' || optopt == '?') {
+			print_help();
+			exit(EXIT_SUCCESS);
+		}
+		else {
+			if (optopt != 0)
+				fprintf(stderr, "ft_ping: invalid option -- '%c'\n", optopt);
+			else
+				fprintf(stderr, "ft_ping: unrecognized option '%s'\n", argv[optind - 1]);
+			usage_error();
+		}
+	}
+
+	if (optind == argc) {
+		fprintf(stderr, "ft_ping: missing host operand\n");
+		usage_error();
+	}
+	if (argc - optind > 1) {
+		fprintf(stderr, "ft_ping: only one host is supported\n");
+		usage_error();
+	}
+	info->hostname = argv[optind];
 }
 
 int	main(int argc, char *argv[]) {
-	if (argc != 2) {
-		ft_error(ERR_NO_DEST, NULL);
-	}
 
 	t_ping	info;
-	bzero(&info.target, sizeof(info.target));
+	int		ret_code;
 
-	info.datalen = 56;
-	info.seq = 0;
-	info.ident = getpid() & 0xFFFF;
-	info.transmitted = 0;
-	info.received = 0;
-	info.lost = 0;
-	info.last.tv_sec = 0;
-	info.last.tv_usec = 0;
-	info.hostname = argv[1];
+	init_info(&info);
+	parse_args(&info, argc, argv);
+	setup_ping(&info);
 
-	get_addr(argv[1], &info.target);
-
-	info.sock_fd = create_socket();
-
-	info.packet = (uint8_t *) malloc(info.datalen + sizeof(struct icmphdr));
-	if (info.packet == NULL)
-		ft_error(ERR_ALLOC, NULL);
-	bzero(info.packet, info.datalen + sizeof(struct icmphdr));
-
-	inet_ntop(AF_INET, &info.target.sin_addr, info.target_ip, sizeof(info.target_ip));
-	
 	printf("FT_PING %s (%s): %ld data bytes\n", info.hostname, info.target_ip, info.datalen);
 
 	build_icmp_packet(&info);
 
-
 	setup_signal();
 	ft_ping(&info);
-	print_summary(&info);
+	ret_code = print_summary(&info);
 	cleanup(&info);
 
-	return 0;
+	return ret_code;
 }

@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <signal.h>
+#include <getopt.h>
 
 /////////////////////////////////////////////////////////
 
@@ -52,28 +53,39 @@
 
 typedef enum e_err {
 	ERR_NO_DEST,
+	ERR_DEST_UNKNOWN,
 	ERR_ALLOC,
 	ERR_SOCK,
 	ERR_GETTIME,
 	ERR_SENDTO,
-	ERR_CHECKSUM_MISSMATCH
+	ERR_CHECKSUM_MISSMATCH,
+	ERR_PRIV
 } t_err;
 
 typedef struct s_ping {
-	size_t				datalen;					// Default size of icmp data.
-	uint16_t			ident;						// Program id used as icmp packets identifier.
-	uint16_t			seq;						// Sequence number.
-	struct sockaddr_in	target; 					// Target ip
-	char				target_ip[INET_ADDRSTRLEN];	// Target ip as string.
-	uint8_t *			packet;
-	int					sock_fd;
-	bool				has_timestamp;
-	size_t				transmitted;
-	size_t				received;
-	size_t				lost;
-	struct timeval		last;
-	char *				hostname;
-} t_ping;
+	// Target
+	char				*hostname;					// Host as typed by the user.
+	struct sockaddr_in	target;						// Resolved address, used by sendto.
+	char				target_ip[INET_ADDRSTRLEN];	// Same address as text, for printing.
+
+	// Socket
+	int					sock_fd;					// Raw ICMP socket.
+
+	// Echo request
+	uint8_t				*packet;					// Buffer for ICMP header + data.
+	size_t				datalen;					// Data bytes, without the ICMP header.
+	uint16_t			ident;						// ICMP id, to recognize our replies (host order).
+	uint16_t			seq;						// Sequence number of the next request.
+	bool				has_timestamp;				// True if the data can hold a timeval (for the RTT).
+	struct timeval		last_send;					// Time of the last send.
+
+	// Statistics
+	size_t				transmitted;				// Requests sent.
+	size_t				received;					// Valid replies, without duplicates.
+
+	// Options
+	bool				verbose;					// Verbose output.
+}	t_ping;
 
 // main.c
 void	ft_error(t_err error, char *args[]);

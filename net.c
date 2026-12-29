@@ -90,21 +90,25 @@ int	create_socket() {
 	int fd;
 
 	fd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
-	if (fd < 0)
-		ft_error(ERR_SOCK, NULL);
+	if (fd < 0) {
+		if (errno == EPERM)
+			ft_error(ERR_PRIV, NULL);
+		else
+			ft_error(ERR_SOCK, NULL);	
+	}
 	return fd;
 }
 
-double	elapsed_ms(struct timeval *last)
+double	elapsed_ms(struct timeval *last_send)
 {
-	if (!last->tv_sec)
+	if (!last_send->tv_sec)
 		return 1000;
 
 	struct timeval	now;
 
 	gettimeofday(&now, NULL);
 
-	return (now.tv_sec - last->tv_sec) * 1000.0 + (now.tv_usec - last->tv_usec) / 1000.0;
+	return (now.tv_sec - last_send->tv_sec) * 1000.0 + (now.tv_usec - last_send->tv_usec) / 1000.0;
 }
 
 // data: what comes after the ICMP error header, len: its size.
@@ -228,7 +232,7 @@ void	ft_ping(t_ping *info) {
 	pfd.events = POLLIN; // A raw socket is almost always writable, so only watch for POLLIN.
 	
 	while (!g_stop) {
-		wait_time = 1000 - elapsed_ms(&(info->last));
+		wait_time = 1000 - elapsed_ms(&(info->last_send));
 		wait_time = wait_time < 0 ? 0 : wait_time;
 		if (!wait_time) {
 			net_seq = htons(info->seq);
@@ -236,7 +240,7 @@ void	ft_ping(t_ping *info) {
 			refresh_timestamp(info);
 			refresh_checksum(info);
 			if (sendto(info->sock_fd, info->packet, sizeof(struct icmphdr) + info->datalen, 0, (struct sockaddr *)&info->target, sizeof(info->target)) != -1) {
-				gettimeofday(&info->last, NULL);
+				gettimeofday(&info->last_send, NULL);
 				info->seq++;
 				info->transmitted++;
 				wait_time = 1000;
@@ -266,7 +270,7 @@ void	get_addr(char *name, struct sockaddr_in *addr) {
 
 	s = getaddrinfo(name, NULL, &hints, &result);
 	if (s != 0)
-		ft_error(ERR_NO_DEST, NULL);
+		ft_error(ERR_DEST_UNKNOWN, NULL);
 
 	*addr = *((struct sockaddr_in *)result->ai_addr);
 
