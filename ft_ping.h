@@ -15,8 +15,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <signal.h>
-#include <getopt.h>
-#include <math.h>
+#include <limits.h>
 
 /////////////////////////////////////////////////////////
 
@@ -52,15 +51,17 @@
 # define MIN_IP_HDR_LEN	sizeof(struct iphdr)
 # define ICMP_HDR_LEN sizeof(struct icmphdr)
 
+# define MAX_DATALEN 65399	// 65535 - 60 (max IP header) - 76 (max ICMP header) 
+
 typedef enum e_err {
-	ERR_NO_DEST,
 	ERR_DEST_UNKNOWN,
 	ERR_ALLOC,
 	ERR_SOCK,
 	ERR_GETTIME,
 	ERR_SENDTO,
 	ERR_CHECKSUM_MISSMATCH,
-	ERR_PRIV
+	ERR_PRIV,
+	ERR_SOCKOPT
 } t_err;
 
 typedef struct s_ping {
@@ -86,6 +87,8 @@ typedef struct s_ping {
 
 	// Options
 	bool				verbose;					// Verbose output.
+	int					ttl;						// Time to live.
+	int					timeout;					// Stop the program after timeout.
 
 	// Round trip
 	double				rtt_min;					// Fastest reply (ms).

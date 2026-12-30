@@ -86,7 +86,7 @@ void	build_icmp_packet(t_ping *info) {
 		info->packet[offset++] = PING_PATTERN[i++ % PING_PATTERN_LEN];
 }
 
-int	create_socket() {
+int	create_socket(int ttl) {
 	int fd;
 
 	fd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
@@ -96,6 +96,9 @@ int	create_socket() {
 		else
 			ft_error(ERR_SOCK, NULL);	
 	}
+
+	if (ttl != 0 && setsockopt(fd, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl)) < 0)
+		ft_error(ERR_SOCKOPT, NULL);
 	return fd;
 }
 
@@ -263,6 +266,9 @@ void	ft_ping(t_ping *info) {
 	int				wait_time = 0;
 	uint16_t		net_seq;
 	uint8_t			buff[RECV_BUFF_SIZE];
+	struct timeval	start;
+
+	gettimeofday(&start, NULL);
 	
 	bzero(&pfd, sizeof(pfd));
 	
@@ -270,7 +276,7 @@ void	ft_ping(t_ping *info) {
 	pfd.events = POLLIN; // A raw socket is almost always writable, so only watch for POLLIN.
 	
 	while (!g_stop) {
-		wait_time = 1000 - elapsed_ms(&(info->last_send));
+		wait_time = 1000 - (int)elapsed_ms(&(info->last_send));
 		wait_time = wait_time < 0 ? 0 : wait_time;
 		if (!wait_time) {
 			net_seq = htons(info->seq);
@@ -285,6 +291,10 @@ void	ft_ping(t_ping *info) {
 			} else 
 				ft_error(ERR_SENDTO, NULL);
 		}
+
+		if (info->timeout != 0 && elapsed_ms(&start) >= info->timeout * 1000.0)
+			break;
+
 		ready = poll(&pfd, 1, wait_time);
 		if (ready == 1 && (pfd.revents & POLLIN)){
 			int rcvd = recvfrom(info->sock_fd, buff, RECV_BUFF_SIZE, 0, NULL, NULL);

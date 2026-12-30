@@ -21,9 +21,6 @@ void	ft_error(t_err error, char *args[]) {
 	args = args;
 
 	switch (error) {
-		case ERR_NO_DEST:
-			fprintf(stderr, "ft_ping: usage error: Destination address required.\n");
-			break;
 		case ERR_DEST_UNKNOWN:
 			fprintf(stderr, "ft_ping: unknown host.\n");
 			break;
@@ -45,11 +42,13 @@ void	ft_error(t_err error, char *args[]) {
 		case ERR_PRIV:
 			fprintf(stderr, "ft_ping: Lacking privilege for icmp socket.\n");
 			break;
+		case ERR_SOCKOPT:
+			fprintf(stderr, "ft_ping: setsockopt failure.\n");
+			break;
 		default:
 			break;
 	}
 
-	// TODO : Clean ressources and use appropriate exit codes.
 	exit(EXIT_FAILURE);
 }
 
@@ -83,7 +82,7 @@ static void	setup_ping(t_ping *info) {
 	get_addr(info->hostname, &info->target);
 	inet_ntop(AF_INET, &info->target.sin_addr, info->target_ip, sizeof(info->target_ip));
 
-	info->sock_fd = create_socket();
+	info->sock_fd = create_socket(info->ttl);
 
 	info->packet = calloc(1, sizeof(struct icmphdr) + info->datalen);
 	if (info->packet == NULL)
@@ -100,49 +99,63 @@ static void	init_info(t_ping *info) {
 static void	print_help(void) {
 	printf("Usage: ft_ping [OPTION...] HOST\n");
 	printf("Send ICMP ECHO_REQUEST packets to a network host.\n\n");
+	printf("  -s N          send N data octets\n");
+	printf("  --ttl N       specify N as time-to-live\n");
 	printf("  -v            verbose output\n");
+	printf("  -w N          stop after N seconds\n");
 	printf("  -?, --help    give this help list\n");
 }
-
 static void	usage_error(void) {
 	fprintf(stderr, "Try 'ft_ping --help' for more information.\n");
 	exit(64);
 }
 
+static long	parse_number(char *str, long min, long max) {
+	char	*end;
+	long	n = strtol(str, &end, 10);
+
+	if (*end != '\0' || n < min || n > max) {
+		fprintf(stderr, "ft_ping: invalid value: %s\n", str);
+		exit(EXIT_FAILURE);
+	}
+	return n;
+}
+
+// ft_ping [options] host
 static void	parse_args(t_ping *info, int argc, char **argv) {
-	static const struct option	long_opts[] = {
-		{"help", no_argument, NULL, 'h'},
-		{NULL, 0, NULL, 0}
-	};
-	int	opt;
+	int	i = 1;
 
-	opterr = 0;	// We print the errors ourselves.
-
-	while ((opt = getopt_long(argc, argv, "v", long_opts, NULL)) != -1) {
-		if (opt == 'v')
+	// Options come first: everything that starts with '-'.
+	while (i < argc && argv[i][0] == '-') {
+		if (!strcmp(argv[i], "-v"))
 			info->verbose = true;
-		else if (opt == 'h' || optopt == '?') {
+		else if (!strcmp(argv[i], "-?") || !strcmp(argv[i], "--help")) {
 			print_help();
 			exit(EXIT_SUCCESS);
 		}
+		else if (!strcmp(argv[i], "--ttl") && i + 1 < argc)
+			info->ttl = parse_number(argv[++i], 1, 255);
+		else if (!strcmp(argv[i], "-s") && i + 1 < argc)
+			info->datalen = parse_number(argv[++i], 0, MAX_DATALEN);
+		else if (!strcmp(argv[i], "-w") && i + 1 < argc)
+			info->timeout = parse_number(argv[++i], 1, INT_MAX);
 		else {
-			if (optopt != 0)
-				fprintf(stderr, "ft_ping: invalid option -- '%c'\n", optopt);
-			else
-				fprintf(stderr, "ft_ping: unrecognized option '%s'\n", argv[optind - 1]);
+			fprintf(stderr, "ft_ping: invalid option or missing value: '%s'\n", argv[i]);
 			usage_error();
 		}
+		i++;
 	}
 
-	if (optind == argc) {
+	// Then exactly one host.
+	if (i == argc) {
 		fprintf(stderr, "ft_ping: missing host operand\n");
 		usage_error();
 	}
-	if (argc - optind > 1) {
-		fprintf(stderr, "ft_ping: only one host is supported\n");
+	if (i != argc - 1) {
+		fprintf(stderr, "ft_ping: the host must be the last argument\n");
 		usage_error();
 	}
-	info->hostname = argv[optind];
+	info->hostname = argv[i];
 }
 
 int	main(int argc, char *argv[]) {
