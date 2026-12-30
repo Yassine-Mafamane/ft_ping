@@ -1,5 +1,13 @@
 #include "ft_ping.h"
 
+double	ft_sqrt(double n) {
+	double	x = 1;
+
+	for (int i = 0; i < 100; i++)
+		x = (x + n / x) / 2;
+	return x;
+}
+
 void	cleanup(t_ping *info) {
 	free(info->packet);
 	info->packet = NULL;
@@ -58,6 +66,15 @@ int	print_summary(t_ping *info) {
 	if (info->transmitted > 0)
 		printf(", %zu%% packet loss", lost * 100 / info->transmitted);
 	printf("\n");
+
+	if (info->received > 0 && info->has_timestamp) {
+		double	avg = info->rtt_sum / info->received;
+		double	variance = info->rtt_sum_sq / info->received - avg * avg;
+
+		if (variance < 0)
+			variance = 0;
+		printf("round-trip min/avg/max/stddev = %.3f/%.3f/%.3f/%.3f ms\n", info->rtt_min, avg, info->rtt_max, ft_sqrt(variance));
+	}
 
 	return (info->received ? 0 : 1);
 }
@@ -137,7 +154,10 @@ int	main(int argc, char *argv[]) {
 	parse_args(&info, argc, argv);
 	setup_ping(&info);
 
-	printf("FT_PING %s (%s): %ld data bytes\n", info.hostname, info.target_ip, info.datalen);
+	printf("FT_PING %s (%s): %ld data bytes", info.hostname, info.target_ip, info.datalen);
+	if (info.verbose)
+		printf(", id 0x%04x = %u", info.ident, info.ident);
+	printf("\n");
 
 	build_icmp_packet(&info);
 

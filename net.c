@@ -134,6 +134,34 @@ bool	is_my_packet(t_ping *info, uint8_t *data, size_t len) {
 		);
 }
 
+void	print_ip_dump(uint8_t *data) {
+	struct iphdr	*ip = (struct iphdr *)data;
+	struct icmphdr	*icmp = (struct icmphdr *)(data + ip->ihl * 4);
+	char			src[INET_ADDRSTRLEN];
+	char			dst[INET_ADDRSTRLEN];
+	uint16_t		frag = ntohs(ip->frag_off);
+
+	inet_ntop(AF_INET, &ip->saddr, src, sizeof(src));
+	inet_ntop(AF_INET, &ip->daddr, dst, sizeof(dst));
+
+	printf("IP Hdr Dump:\n ");
+	for (size_t i = 0; i < sizeof(struct iphdr); i++)
+		printf("%02x%s", data[i], i % 2 ? " " : "");
+	printf("\n");
+
+	printf("Vr HL TOS  Len   ID Flg  off TTL Pro  cks      Src\tDst\tData\n");
+	printf(" %1x  %1x  %02x %04x %04x", ip->version, ip->ihl, ip->tos, ntohs(ip->tot_len), ntohs(ip->id));
+	printf("   %1x %04x", frag >> 13, frag & 0x1fff);
+	printf("  %02x  %02x %04x", ip->ttl, ip->protocol, ntohs(ip->check));
+	printf(" %s  %s \n", src, dst);
+
+	printf(
+		"ICMP: type %u, code %u, size %u, id 0x%04x, seq 0x%04x\n",
+		icmp->type, icmp->code, ntohs(ip->tot_len) - ip->ihl * 4,
+		ntohs(icmp->un.echo.id), ntohs(icmp->un.echo.sequence)
+	);
+}
+
 void	print_unreach(uint8_t code) {
 	switch (code) {
 		case ICMP_NET_UNREACH:		printf("%s\n", MSG_NET_UNREACH); break;
@@ -175,6 +203,7 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 	char			src[INET_ADDRSTRLEN] = "0.0.0.0";
 	size_t			ip_hl = 0;
 	size_t			icmp_len;
+	double			elapsed;
 
 	// Only read the ip header if it was fully received.
 	if (len >= MIN_IP_HDR_LEN) {
@@ -195,6 +224,8 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 		if (is_my_packet(info, buff + ip_hl + ICMP_HDR_LEN, icmp_len - ICMP_HDR_LEN)) {
 			printf("%zu bytes from %s: ", icmp_len, src);
 			find_error(icmp->type, icmp->code);
+			if (info->verbose)
+				print_ip_dump(buff + ip_hl + ICMP_HDR_LEN);
 		}
 		return;
 	}
@@ -213,7 +244,14 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 	// Print the time only if the timestamp fits in the data.
 	if (icmp_len >= ICMP_HDR_LEN + sizeof(sent)) {
 		memcpy(&sent, buff + ip_hl + ICMP_HDR_LEN, sizeof(sent));
-		printf(" time=%.3f ms", elapsed_ms(&sent));
+		elapsed = elapsed_ms(&sent);
+		printf(" time=%.3f ms", elapsed);
+		if (info->received == 1 || elapsed < info->rtt_min)
+			info->rtt_min = elapsed;
+		if (info->received == 1 || elapsed > info->rtt_max)
+			info->rtt_max = elapsed;
+		info->rtt_sum += elapsed;
+		info->rtt_sum_sq += elapsed * elapsed;
 	}
 	printf("\n");
 }

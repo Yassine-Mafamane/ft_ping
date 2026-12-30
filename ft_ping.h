@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <getopt.h>
+#include <math.h>
 
 /////////////////////////////////////////////////////////
 
@@ -85,6 +86,12 @@ typedef struct s_ping {
 
 	// Options
 	bool				verbose;					// Verbose output.
+
+	// Round trip
+	double				rtt_min;					// Fastest reply (ms).
+	double				rtt_max;					// Slowest reply (ms).
+	double				rtt_sum;					// Sum of all times, for the average.
+	double				rtt_sum_sq;					// Sum of all times squared, for stddev.
 }	t_ping;
 
 // main.c
