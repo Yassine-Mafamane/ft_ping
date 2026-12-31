@@ -103,6 +103,7 @@ static void	print_help(void) {
 	printf("  --ttl N       specify N as time-to-live\n");
 	printf("  -v            verbose output\n");
 	printf("  -w N          stop after N seconds\n");
+	printf("  -l N          send N packets at once before normal mode\n");
 	printf("  -?, --help    give this help list\n");
 }
 static void	usage_error(void) {
@@ -139,6 +140,8 @@ static void	parse_args(t_ping *info, int argc, char **argv) {
 			info->datalen = parse_number(argv[++i], 0, MAX_DATALEN);
 		else if (!strcmp(argv[i], "-w") && i + 1 < argc)
 			info->timeout = parse_number(argv[++i], 1, INT_MAX);
+		else if (!strcmp(argv[i], "-l") && i + 1 < argc)
+			info->preload_n = parse_number(argv[++i], 0, INT_MAX);
 		else {
 			fprintf(stderr, "ft_ping: invalid option or missing value: '%s'\n", argv[i]);
 			usage_error();

@@ -259,37 +259,45 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 	printf("\n");
 }
 
+void	send_packet(t_ping * info) {
+	uint16_t	net_seq;
+
+	net_seq = htons(info->seq);
+	memcpy(info->packet + 6, &net_seq, sizeof(net_seq));
+	refresh_timestamp(info);
+	refresh_checksum(info);
+	if (sendto(info->sock_fd, info->packet, sizeof(struct icmphdr) + info->datalen, 0, (struct sockaddr *)&info->target, sizeof(info->target)) != -1) {
+		gettimeofday(&info->last_send, NULL);
+		info->seq++;
+		info->transmitted++;
+	} else 
+		ft_error(ERR_SENDTO, NULL);
+}
+
 void	ft_ping(t_ping *info) {
 
 	struct pollfd	pfd;
 	int				ready;
 	int				wait_time = 0;
-	uint16_t		net_seq;
 	uint8_t			buff[RECV_BUFF_SIZE];
 	struct timeval	start;
 
 	gettimeofday(&start, NULL);
-	
+
 	bzero(&pfd, sizeof(pfd));
-	
+
 	pfd.fd = info->sock_fd;
 	pfd.events = POLLIN; // A raw socket is almost always writable, so only watch for POLLIN.
-	
+
+	for (int i = 0; i <= info->preload_n && !g_stop; i++)
+		send_packet(info);
+
 	while (!g_stop) {
 		wait_time = 1000 - (int)elapsed_ms(&(info->last_send));
 		wait_time = wait_time < 0 ? 0 : wait_time;
 		if (!wait_time) {
-			net_seq = htons(info->seq);
-			memcpy(info->packet + 6, &net_seq, sizeof(net_seq));
-			refresh_timestamp(info);
-			refresh_checksum(info);
-			if (sendto(info->sock_fd, info->packet, sizeof(struct icmphdr) + info->datalen, 0, (struct sockaddr *)&info->target, sizeof(info->target)) != -1) {
-				gettimeofday(&info->last_send, NULL);
-				info->seq++;
-				info->transmitted++;
-				wait_time = 1000;
-			} else 
-				ft_error(ERR_SENDTO, NULL);
+			send_packet(info);
+			wait_time = 1000;
 		}
 
 		if (info->timeout != 0 && elapsed_ms(&start) >= info->timeout * 1000.0)

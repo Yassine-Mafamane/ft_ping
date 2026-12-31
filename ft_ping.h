@@ -89,6 +89,7 @@ typedef struct s_ping {
 	bool				verbose;					// Verbose output.
 	int					ttl;						// Time to live.
 	int					timeout;					// Stop the program after timeout.
+	int					preload_n;					//-l option. Send n packets before starting normal behavior.
 
 	// Round trip
 	double				rtt_min;					// Fastest reply (ms).
