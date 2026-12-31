@@ -32,8 +32,14 @@ int	create_socket(int ttl, bool no_route) {
 			ft_error(ERR_SOCK);	
 	}
 
+	// Allow broadcast addresses, like real ping.
+	if (setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on)) < 0)
+		ft_error(ERR_SOCKOPT);
+	
+	//
 	if (ttl != 0 && setsockopt(fd, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl)) < 0)
 		ft_error(ERR_SOCKOPT);
+	
 	if (no_route && setsockopt(fd, SOL_SOCKET, SO_DONTROUTE, &on, sizeof(on)) < 0)
 		ft_error(ERR_SOCKOPT);
 
