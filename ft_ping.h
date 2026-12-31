@@ -87,6 +87,7 @@ typedef struct s_ping {
 
 	// Options
 	bool				verbose;					// Verbose output.
+	bool				no_route;					// Send the packet without routing.
 	int					ttl;						// Time to live.
 	int					timeout;					// Stop the program after timeout.
 	int					preload_n;					//-l option. Send n packets before starting normal behavior.
@@ -98,15 +99,31 @@ typedef struct s_ping {
 	double				rtt_sum_sq;					// Sum of all times squared, for stddev.
 }	t_ping;
 
-// main.c
-void	ft_error(t_err error, char *args[]);
 
+// utils.c
+int		print_summary(t_ping *info);
+void	ft_error(t_err error);
+double	elapsed_ms(struct timeval *last_send);
+double	ft_sqrt(double n);
 
-// net.c
-void	get_addr(char *name, struct sockaddr_in *addr);
-void	build_icmp_packet(t_ping *info);
-int		create_socket();
+// ft_ping.c
 void	ft_ping(t_ping *info);
 void	setup_signal();
+
+// parse.c
+void	parse_args(t_ping *info, int argc, char **argv);
+
+// socket.c
+void	get_addr(char *name, struct sockaddr_in *addr);
+int		create_socket(int ttl, bool no_route);
+
+// packet.c
+void		build_icmp_packet(t_ping *info);
+void		send_packet(t_ping * info);
+uint16_t	checksum(uint8_t *buffer, size_t len);
+
+// reply.c
+void	parse_reply(t_ping *info, uint8_t *buff, size_t len);
+
 
 #endif

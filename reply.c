@@ -1,121 +1,7 @@
 #include "ft_ping.h"
 
-volatile sig_atomic_t	g_stop = 0;
-
-static void	handle_sigint(int sig) {
-	(void)sig;
-	g_stop = 1;
-}
-
-void	setup_signal() {
-	struct sigaction	sa;
-
-	bzero(&sa, sizeof(sa));
-	sa.sa_handler = handle_sigint;
-	sigemptyset(&sa.sa_mask);
-	sigaction(SIGINT, &sa, NULL);
-}
-
-uint16_t	checksum(uint8_t *buffer, size_t len) {
-	uint32_t	sum = 0;
-
-	while (len > 0) {
-		uint16_t pair = 0;
-
-		// doing the following forces the first byte to be the higher one.
-		// As a result i need to store the checksum in network order.
-		// As an alternative i could read the pairs with an uint16_t buffer and let the machine decide.
-		pair += 256 * *buffer++;
-		if (len > 1)
-			pair += *buffer++;
-
-		sum += pair;
-
-		while (sum >> 16)
-			sum = (sum & 0xFFFF) + (sum >> 16);
-		
-		len -= len > 1 ? 2 : 1;
-	}
-
-	return ~sum;
-}
-
-void	refresh_checksum(t_ping *info) {
-	// Clear the checksum field.
-	bzero(info->packet + 2, 2);
-
-	uint16_t	sum = htons(checksum(info->packet, info->datalen + sizeof(struct icmphdr)));
-	memcpy(info->packet + 2, &sum, sizeof(sum));
-}
-
-void	refresh_timestamp(t_ping *info) {
-	if (!info->has_timestamp)
-		return;
-
-	struct timeval	start_time;
-
-	if (gettimeofday(&start_time, NULL))
-			ft_error(ERR_GETTIME, NULL);	
-	memcpy(info->packet + sizeof(struct icmphdr), &start_time, sizeof(struct timeval));
-}
-
-void	build_icmp_packet(t_ping *info) {
-	struct icmphdr	hdr;
-
-	bzero(&hdr, sizeof(hdr));
-
-	hdr.type = ICMP_ECHO;
-	hdr.code = 0;
-	hdr.un.echo.id = htons(info->ident);
-	hdr.un.echo.sequence = htons(info->seq);
-
-	memcpy(info->packet, &hdr, sizeof(hdr));
-
-	size_t	offset = sizeof(struct icmphdr);
-	size_t	end = sizeof(struct icmphdr) + info->datalen;
-
-	// Timestamp first, if it fits.
-	info->has_timestamp = info->datalen >= sizeof(struct timeval);
-	if (info->has_timestamp)
-		offset += sizeof(struct timeval);
-
-	// Fill the rest of data with the pattern.
-	size_t	i = 0;
-
-	while (offset < end)
-		info->packet[offset++] = PING_PATTERN[i++ % PING_PATTERN_LEN];
-}
-
-int	create_socket(int ttl) {
-	int fd;
-
-	fd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
-	if (fd < 0) {
-		if (errno == EPERM)
-			ft_error(ERR_PRIV, NULL);
-		else
-			ft_error(ERR_SOCK, NULL);	
-	}
-
-	if (ttl != 0 && setsockopt(fd, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl)) < 0)
-		ft_error(ERR_SOCKOPT, NULL);
-	return fd;
-}
-
-double	elapsed_ms(struct timeval *last_send)
-{
-	if (!last_send->tv_sec)
-		return 1000;
-
-	struct timeval	now;
-
-	gettimeofday(&now, NULL);
-
-	return (now.tv_sec - last_send->tv_sec) * 1000.0 + (now.tv_usec - last_send->tv_usec) / 1000.0;
-}
-
 // data: what comes after the ICMP error header, len: its size.
-bool	is_my_packet(t_ping *info, uint8_t *data, size_t len) {
+static bool	is_my_packet(t_ping *info, uint8_t *data, size_t len) {
 	struct iphdr	*ip = (struct iphdr *)data;
 	struct icmphdr	*icmp;
 	size_t			ip_hl;
@@ -137,7 +23,7 @@ bool	is_my_packet(t_ping *info, uint8_t *data, size_t len) {
 		);
 }
 
-void	print_ip_dump(uint8_t *data) {
+static void	print_ip_dump(uint8_t *data) {
 	struct iphdr	*ip = (struct iphdr *)data;
 	struct icmphdr	*icmp = (struct icmphdr *)(data + ip->ihl * 4);
 	char			src[INET_ADDRSTRLEN];
@@ -165,7 +51,7 @@ void	print_ip_dump(uint8_t *data) {
 	);
 }
 
-void	print_unreach(uint8_t code) {
+static void	print_unreach(uint8_t code) {
 	switch (code) {
 		case ICMP_NET_UNREACH:		printf("%s\n", MSG_NET_UNREACH); break;
 		case ICMP_HOST_UNREACH:		printf("%s\n", MSG_HOST_UNREACH); break;
@@ -187,7 +73,7 @@ void	print_unreach(uint8_t code) {
 	}
 }
 
-void	find_error(uint8_t type, uint8_t code) {
+static void	find_error(uint8_t type, uint8_t code) {
 	if (type == ICMP_DEST_UNREACH)
 		print_unreach(code);
 	else if (code == ICMP_EXC_TTL)
@@ -259,76 +145,3 @@ void	parse_reply(t_ping *info, uint8_t *buff, size_t len) {
 	printf("\n");
 }
 
-void	send_packet(t_ping * info) {
-	uint16_t	net_seq;
-
-	net_seq = htons(info->seq);
-	memcpy(info->packet + 6, &net_seq, sizeof(net_seq));
-	refresh_timestamp(info);
-	refresh_checksum(info);
-	if (sendto(info->sock_fd, info->packet, sizeof(struct icmphdr) + info->datalen, 0, (struct sockaddr *)&info->target, sizeof(info->target)) != -1) {
-		gettimeofday(&info->last_send, NULL);
-		info->seq++;
-		info->transmitted++;
-	} else 
-		ft_error(ERR_SENDTO, NULL);
-}
-
-void	ft_ping(t_ping *info) {
-
-	struct pollfd	pfd;
-	int				ready;
-	int				wait_time = 0;
-	uint8_t			buff[RECV_BUFF_SIZE];
-	struct timeval	start;
-
-	gettimeofday(&start, NULL);
-
-	bzero(&pfd, sizeof(pfd));
-
-	pfd.fd = info->sock_fd;
-	pfd.events = POLLIN; // A raw socket is almost always writable, so only watch for POLLIN.
-
-	for (int i = 0; i <= info->preload_n && !g_stop; i++)
-		send_packet(info);
-
-	while (!g_stop) {
-		wait_time = 1000 - (int)elapsed_ms(&(info->last_send));
-		wait_time = wait_time < 0 ? 0 : wait_time;
-		if (!wait_time) {
-			send_packet(info);
-			wait_time = 1000;
-		}
-
-		if (info->timeout != 0 && elapsed_ms(&start) >= info->timeout * 1000.0)
-			break;
-
-		ready = poll(&pfd, 1, wait_time);
-		if (ready == 1 && (pfd.revents & POLLIN)){
-			int rcvd = recvfrom(info->sock_fd, buff, RECV_BUFF_SIZE, 0, NULL, NULL);
-			if (rcvd == -1)
-				continue;
-			parse_reply(info, buff, rcvd);			
-		}
-	}
-}
-
-void	get_addr(char *name, struct sockaddr_in *addr) {
-	struct addrinfo	hints;
-	struct addrinfo	*result;
-	int				s;
-
-	bzero(&hints, sizeof(hints));
-
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_RAW;
-	hints.ai_protocol = IPPROTO_ICMP;
-
-	s = getaddrinfo(name, NULL, &hints, &result);
-	if (s != 0)
-		ft_error(ERR_DEST_UNKNOWN, NULL);
-
-	*addr = *((struct sockaddr_in *)result->ai_addr);
-
-	freeaddrinfo(result);
-}

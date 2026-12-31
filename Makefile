@@ -1,6 +1,6 @@
 FLAGS = -Wall -Wextra -Werror
 
-SRCS = main.c net.c 
+SRCS = main.c ft_ping.c packet.c parse.c reply.c socket.c utils.c
 OBJS = $(SRCS:.c=.o)
 NAME = ft_ping
 

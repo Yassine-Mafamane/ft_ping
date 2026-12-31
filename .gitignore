@@ -1,1 +1,5 @@
 .vagrant
+
+*.o
+
+ft_ping
