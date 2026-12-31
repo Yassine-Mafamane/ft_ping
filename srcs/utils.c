@@ -1,4 +1,4 @@
-#include "ft_ping.h"
+#include "../ft_ping.h"
 
 double	elapsed_ms(struct timeval *last_send)
 {

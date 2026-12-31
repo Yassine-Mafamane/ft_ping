@@ -1,4 +1,4 @@
-#include "ft_ping.h"
+#include "../ft_ping.h"
 
 // data: what comes after the ICMP error header, len: its size.
 static bool	is_my_packet(t_ping *info, uint8_t *data, size_t len) {

@@ -1,4 +1,4 @@
-#include "ft_ping.h"
+#include "../ft_ping.h"
 
 static void	print_help(void) {
 	printf("Usage: ft_ping [OPTION...] HOST\n");

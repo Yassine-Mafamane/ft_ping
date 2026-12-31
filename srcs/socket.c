@@ -1,4 +1,4 @@
-#include "ft_ping.h"
+#include "../ft_ping.h"
 
 void	get_addr(char *name, struct sockaddr_in *addr) {
 	struct addrinfo	hints;

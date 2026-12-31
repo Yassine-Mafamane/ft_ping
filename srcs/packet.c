@@ -1,4 +1,4 @@
-#include "ft_ping.h"
+#include "../ft_ping.h"
 
 uint16_t	checksum(uint8_t *buffer, size_t len) {
 	uint32_t	sum = 0;

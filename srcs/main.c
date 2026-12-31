@@ -1,4 +1,4 @@
-#include "ft_ping.h"
+#include "../ft_ping.h"
 
 static void	cleanup(t_ping *info) {
 	free(info->packet);
